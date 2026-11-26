@@ -30,6 +30,15 @@
             "command": "if [ -n \"$TMUX\" ]; then vt hook claude PreToolUse; else cat >/dev/null; fi"
           }
         ]
+      },
+      {
+        "matcher": "mcp__.*__wrap_up",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.config/claude/hooks/japanese-guard.py\""
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -97,6 +106,14 @@
           {
             "type": "command",
             "command": "if [ -n \"$HC_TERMINAL_ID\" ] && command -v vte >/dev/null; then vte hook claude Stop; else cat >/dev/null; fi"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.config/claude/hooks/japanese-guard.py\""
           }
         ]
       }
