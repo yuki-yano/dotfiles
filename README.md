@@ -261,7 +261,7 @@ This repository uses Bun package scripts as the single automation entrypoint (`b
   Git/review tools, cloud/container commands, local data tools, desktop capture helpers, notifications, and fonts.
   Commands are constrained to `install/tap/cask/update/upgrade/cleanup` for safety, while global maintenance is kept in
   explicit Bun tasks.
-- **`Caskfile`** – GUI and desktop casks including 1Password, 1Password CLI, Claude Code, CleanShot, Draw.io, Finicky,
+- **`Caskfile`** – GUI and desktop casks including 1Password, 1Password CLI, Claude Code, Capso, Draw.io, Finicky,
   Firefox, Google Chrome, Karabiner-Elements, Obsidian, TablePlus, Visual Studio Code, VLC, Zoom, and local workflow
   apps such as Warashi `cage`, `arto`, `shitsurae`, and `vde-notifier-app`.
 - **`Masfile`** – Mac App Store IDs for CotEditor, Spark, Transmit, Evernote, DaisyDisk, PopClip, Yoink, LINE,

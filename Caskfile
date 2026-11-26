@@ -2,8 +2,8 @@
 install --cask 1password
 install --cask antigravity-cli
 install --cask brave-browser
+install --cask capso
 install --cask claude-code@latest
-install --cask cleanshot
 install --cask cursor
 install --cask default-folder-x
 install --cask discord
