@@ -1,18 +1,18 @@
 ---
-name: tsuzuri-cli
-description: Tsuzuri CLIで会議録音を検索・参照し、会議名の変更、録音、音声の取り込み、文字起こし・整文・要約、書き出しを操作するときに使う。Tsuzuri本体の開発やMCP接続設定だけの依頼には使わない。
+name: yosuga-cli
+description: Yosuga CLIで会議録音を検索・参照し、会議名の変更、録音、音声の取り込み、文字起こし・整文・要約、書き出しを操作するときに使う。Yosuga本体の開発やMCP接続設定だけの依頼には使わない。
 ---
 
-# Tsuzuri CLI
+# Yosuga CLI
 
-macOSのTsuzuriアプリにCLIから会議の取得・処理を依頼する。会議内容の検索やタスク抽出では、保存済みの成果物を先に読む。
+macOSのYosugaアプリにCLIから会議の取得・処理を依頼する。会議内容の検索やタスク抽出では、保存済みの成果物を先に読む。
 
 ## 実行環境
 
-- `command -v tsuzuri`で実行ファイルを確認する。ユーザーがアプリの導入先を指定した場合は、そのappの`Contents/Resources/tsuzuri`を使う。標準の導入先は`/Applications/Tsuzuri.app`。
+- `command -v yosuga`で実行ファイルを確認する。ユーザーがアプリの導入先を指定した場合は、そのappの`Contents/Resources/yosuga`を使う。標準の導入先は`/Applications/Yosuga.app`。
 - CLIは同梱アプリへ署名検証付きIPCで接続し、未起動ならアプリを起動する。CLIの実体だけをappからコピーしない。
 - CLIが見つからない場合は不足を伝える。スキルの利用を理由にappのビルド、インストール、PATH変更を行わない。
-- 初めて使う操作や仕様の不一致は`tsuzuri <command> --help`で確認する。オプションの正本は実行するCLIのhelp。古いREADMEの引数を混ぜない。
+- 初めて使う操作や仕様の不一致は`yosuga <command> --help`で確認する。オプションの正本は実行するCLIのhelp。古いREADMEの引数を混ぜない。
 
 ## JSON応答
 
@@ -32,15 +32,15 @@ macOSのTsuzuriアプリにCLIから会議の取得・処理を依頼する。�
 
 ## 会議を検索・参照する
 
-1. `tsuzuri recordings list`を取得する。一覧に検索・期間指定オプションはないため、JSONを手元で絞り込む。`startedAt`をユーザーのタイムゾーンへ変換し、期間とタイトルを照合する。
-2. 対象の`id`で`tsuzuri recordings show <UUID>`を取得する。IDを推測せず、複数候補が内容取得だけで絞れる場合は比較する。変更操作の対象が曖昧なら確認する。
-3. 本文が必要なら`tsuzuri transcript show <UUID>`。内容は`result.operation.payload`、revisionとhashは同じoperationのフィールドにある。特定版は`--revision <整数>`で指定する。録音中の本文取得にはrevisionを指定できない。
+1. `yosuga recordings list`を取得する。一覧に検索・期間指定オプションはないため、JSONを手元で絞り込む。`startedAt`をユーザーのタイムゾーンへ変換し、期間とタイトルを照合する。
+2. 対象の`id`で`yosuga recordings show <UUID>`を取得する。IDを推測せず、複数候補が内容取得だけで絞れる場合は比較する。変更操作の対象が曖昧なら確認する。
+3. 本文が必要なら`yosuga transcript show <UUID>`。内容は`result.operation.payload`、revisionとhashは同じoperationのフィールドにある。特定版は`--revision <整数>`で指定する。録音中の本文取得にはrevisionを指定できない。
 4. 保存済み要約は、会議の`artifacts`から`kind == "summary"`を選び、指定がなければ最大の`revision`を読む。現行CLIには`summary show`サブコマンドがない。
 
 保存済み成果物の参照先は次のとおり。
 
 ```text
-~/Library/Application Support/Tsuzuri/Meetings/<会議UUIDの小文字>/<artifact.relativePath>
+~/Library/Application Support/Yosuga/Meetings/<会議UUIDの小文字>/<artifact.relativePath>
 ```
 
 - ファイル名を`summary.v1.json`などに固定せず、CLIが返した`relativePath`を使う。解決後のpathがその会議directory内にあることを確認して読み取る。operationが返すartifactの`path`は絶対path。
@@ -54,7 +54,7 @@ macOSのTsuzuriアプリにCLIから会議の取得・処理を依頼する。�
 本人から改名を依頼された場合は、一覧から得たUUIDで次を実行する。会議JSONを直接編集しない。
 
 ```sh
-tsuzuri recordings rename <UUID> --title "2026/10/15 14:00 定例会議"
+yosuga recordings rename <UUID> --title "2026/10/15 14:00 定例会議"
 ```
 
 - 会議名は前後の空白・改行が除去され、空の名前は拒否される。録音日時、音声、文字起こし、要約の再生成や外部送信は伴わない。
@@ -73,5 +73,5 @@ tsuzuri recordings rename <UUID> --title "2026/10/15 14:00 定例会議"
 - 長時間処理のCLIは応答を待つ。実行ツールがsession IDを返したら、その実行を継続して待つ。待ち時間切れや応答欠落を理由に同じ変更コマンドを再送しない。まず`recordings show`、必要なら`status`で対象の状態と成果物を確認する。
 - CLIに`operations get`やcancelサブコマンドはない。MCP用のoperation取得をCLIコマンドとして組み立てない。録音停止結果にfollow-up IDがあっても、後処理の完了を意味しない。
 - `ipc_unavailable`、`version_mismatch`、署名・信頼検証の失敗は、実行path、appとCLIの組み合わせ、返されたエラーから調べる。署名検証の無効化、socketの直接操作、別のappへの自動切替で回避しない。
-- 診断が依頼範囲なら`tsuzuri doctor`を使える。ただし全会議を検証し、不正なbundleを隔離し得るため、通常の一覧取得の前処理にはしない。
+- 診断が依頼範囲なら`yosuga doctor`を使える。ただし全会議を検証し、不正なbundleを隔離し得るため、通常の一覧取得の前処理にはしない。
 - 成果物の存在、処理完了、失敗を区別して報告する。保存済み要約から得たタスクを、実作業の完了証拠として扱わない。
