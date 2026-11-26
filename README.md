@@ -30,8 +30,8 @@ desktop automation, and AI-first tooling for day-to-day development.
   Catppuccin aesthetics and Japanese/English IME-friendly shortcuts, with WezTerm reserved for the quick-ime flow.
 - 📝 **Neovim power setup** – `.config/nvim/` contains a lazy.nvim-based Lua config, dual native LSP + CoC support,
   LuaSnip/tsnip snippets, transparency/theme toggles, and efm-langserver integration.
-- 🧭 **tmux-first workflow** – prefix on `Ctrl-y`, smart pane routing for Neovim/Claude panes, tmux status extensions
-  (battery, wifi, session context), and helper binaries under `bin/`.
+- 🧭 **tmux-first workflow** – prefix on `Ctrl-y`, smart pane routing for Neovim/Claude panes, a `vt`-driven
+  status line with session and agent state, and helper binaries under `bin/`.
 - 🪟 **Desktop automation** – Shitsurae-managed window layouts/shortcuts, Karabiner IME helpers, and Finicky browser
   routing keep the keyboard and window workflow cohesive.
 - 🤖 **AI-native tooling** – `.config/claude/settings.json` hooks, Warashi cage presets, and `vde-*` workflows keep
@@ -48,7 +48,8 @@ desktop automation, and AI-first tooling for day-to-day development.
 - [Homebrew](https://brew.sh) with `brew` and `mas` available.
 - [Bun](https://bun.com) ≥ 1.4.2 for running scripts and automation tasks.
 - [Deno](https://deno.land) for denops plugins, zeno.zsh, and the Git prompt daemon.
-- Node.js + yarn (managed via [`mise`](https://github.com/jdx/mise) in `.config/mise/config.toml`).
+- Node.js and Go (managed via [`mise`](https://github.com/jdx/mise) in `.config/mise/config.toml`), which also pins
+  the Bun runtime and the AI CLIs.
 - Mac App Store sign-in (`mas signin`) if you plan to run `mas:install`.
 - Optional but recommended: [direnv](https://direnv.net) to auto-load `.envrc`, `mise` to sync language runtimes,
   Alacritty, WezTerm for `quick-ime`, and 1Password CLI (`op`) for secrets-backed commands.
@@ -88,7 +89,7 @@ bun run help                # list all tasks
 ```
 
 Put `~/dotfiles/bin` on your `PATH` (zsh does this automatically) so helper scripts such as `tmux-smart-switch-pane`,
-`tmux-list-sessions`, `shitsurae-resize.ts`, `wifi`, and `battery` are available everywhere.
+`tmux-editprompt.ts`, `shitsurae-resize.ts`, `wifi`, and `battery` are available everywhere.
 
 To inject startup context from your personal notes into Codex, set `AGENT_NOTE_DIR` to an existing directory and then
 run `bun run codex:template --apply` so `~/.codex/hooks.json` is refreshed.
@@ -127,14 +128,14 @@ This repository uses Bun package scripts as the single automation entrypoint (`b
 - `package.json`, `tasks.ts` – automation entrypoints controlling symlinks, Codex template apply, Homebrew/MAS
   installations, and dry-run behavior.
 - `Brewfile`, `Caskfile`, `Masfile` – declarative manifests for CLI formulae, casks, and App Store apps.
-- `.envrc` – placeholder for direnv; add secrets or environment-specific exports locally.
+- `.config/direnv/direnvrc` – direnv hook that loads nix-direnv; per-project secrets stay in each repo's `.envrc`.
 - `.bashrc`, `.zshenv`, `.zprofile`, `.zshrc`, `.zsh/` – shell bootstrap; zsh is the primary shell, bash is still
   configured for sandboxed Homebrew calls.
 - `.config/` – app-level configs for Alacritty, WezTerm (`quick-ime` 用), Atuin, Bat themes, cage presets, Claude tasks,
   efm-langserver, Karabiner, mise, Neovim, ripgrep, shitsurae, tabtab, VDE layouts, vivid color themes, and zeno
   snippets.
 - `.config/nvim/` – Neovim/Lua configuration (lazy.nvim, rc modules, LuaSnip + tsnip, sessions, docs).
-- `.tmux.conf`, `.tmux/` – tmux settings and related local assets.
+- `.tmux.conf` – tmux settings, ending with an optional `~/.tmux.conf.local` include for host overrides.
 - `.finicky.js`, `.config/shitsurae/config.yml`, `.config/karabiner/karabiner.json` – macOS automation suite (window
   layout/shortcuts, IME helpers, URL routing). `karabiner.json` is generated from `.config/karabiner/karabiner.ts` via
   Bun (`bun run karabiner:build` / `karabiner:watch`).
@@ -144,19 +145,21 @@ This repository uses Bun package scripts as the single automation entrypoint (`b
   layouts that integrate AI tooling with tmux.
 - `z-ai/` – repository-scoped AI working directory. Agent outputs are centralized here (for example: `z-ai/plans/`,
   `z-ai/tmp/`, and `z-ai/references/`), and the Neovim AI picker (`<Plug>(ff)i`) is scoped to `z-ai/`.
-- `bin/` – helper scripts (tmux status widgets, git utilities like `git-quick-save`, tmux session manager, ghq selector,
-  wifi/battery monitors, Claude hooks, Shitsurae resize helpers, quick IME toggles). Every script is intended to run
-  from PATH.
+- `bin/` – helper scripts (tmux pane/window helpers, git utilities like `git-quick-save` and `git-fixup`, the ghq
+  selector, wifi/battery/cpu monitors, Claude/Codex hooks, the git prompt daemon, Shitsurae resize helpers, and quick IME
+  toggles). Every script is intended to run from PATH.
 - `stylua.toml` and `cspell.json` – formatting/spell-check rules for Lua and docs.
 - `tasks.ts` uses Bun Shell and standard file APIs; `package.json` defines the task aliases.
 
 ## Shell & Terminal Stack
 
-- **zsh + sheldon** – `.zshrc` bootstraps `sheldon`-generated `pre`/`post` source caches (Powerlevel10k prompt,
-  zsh-autosuggestions, fast-syntax-highlighting, zsh-completions, ni.zsh, handy snippets, local `zeno.zsh`). `fzf` is
+- **zsh + sheldon** – `.zshrc` bootstraps `sheldon`-generated `pre`/`post` source caches (`zsh-defer`,
+  zsh-completions, zsh-autosuggestions, fast-syntax-highlighting, ni.zsh, and a local `zeno.zsh` checkout). `fzf` is
   installed by Homebrew, and `.zshenv` / `.zprofile` keep PATH/runtime order sane for login shells.
-- **Aliases & completions** – eza replaces `ls`, dust/lazygit replacements are wired, `~/.zsh/completions` and
-  `.config/tabtab/zsh` host generated completions, and `~/.safe-chain` is sourced when available.
+- **Custom prompt** – the prompt lives in `.zsh/prompt/{base,git,init}.zsh` (it replaced Powerlevel10k), with
+  `bin/dot-prompt-gitd.ts` as a Deno daemon that feeds git status to it asynchronously.
+- **Aliases & completions** – eza replaces `ls`, dust covers `du`, and `~/.zsh/completions` plus
+  `.config/tabtab/zsh` host generated completions. The safe-chain hook is present in `.zshrc` but commented out.
 - **direnv & mise** – direnv loads project `.envrc` files; mise tools use shims without shell activation hooks.
   `.zshenv` preserves inherited absolute environment paths and removes inherited `mise/installs/` paths so shims can select
   the current repo's versions. Run `mise install` to sync tools, `mise exec -- <command>` to apply mise `[env]`,
@@ -205,12 +208,12 @@ This repository uses Bun package scripts as the single automation entrypoint (`b
   bindings, uses mouse mode, and keeps clipboard actions wired through `pbcopy` / `pbpaste`.
 - Smart pane navigation uses helper scripts (`bin/tmux-smart-switch-pane`) and process detection to seamlessly move
   between Neovim, Claude panes, zsh shells, or fzf prompts.
-- Key bindings trigger scripts: `M-r` launches `vtm session-manager`, `M-t` runs `ghq-project-selector.zsh`, `M-u`
-  toggles transparent panes, `M-i` opens `editprompt`, `M-h` / `M-l` cycle sessions inside the current `vtm` category,
-  `Option+Control+1` / `2` / `3` switch `private` / `public` / `work`, and `M-1` through `M-9` switch to the
-  corresponding tmux session entry inside the current category.
-- Status line widgets call binaries in `bin/` and external tools: `tmux-list-sessions`, `tmux-pwd`, `wifi`, `battery`,
-  plus `vtm statusline-category` / `vtm statusline-sessions` render the current category and session list.
+- Key bindings drive `vt` (`vde-tmux`): `M-r` opens the session manager, `M-t` the project selector, `M-i` runs
+  `editprompt`, `M-u` toggles transparent panes, `M-h` / `M-l` cycle sessions, `M-C` creates one, and `M-e` / `M-E`
+  focus or toggle the agent sidebar. `M-!` / `M-@` / `M-#` (Alt+Shift+1/2/3) switch the `private` / `public` / `work`
+  category, and `M-1` through `M-9` jump to a session inside the current category.
+- The status line renders `@vde_status_*` variables that `vt` maintains, styled by `.config/vde/tmux/config.yml`;
+  `bin/` still ships `tmux-pwd`, `wifi`, and `battery` for other callers.
 
 ## Window & Input Automation
 
@@ -248,10 +251,12 @@ This repository uses Bun package scripts as the single automation entrypoint (`b
   cost/benefit review. The installed plugin/marketplace state is kept disabled (`context-mode@context-mode: false`)
   so the setup can be re-enabled if the experiment is reverted.
 - `.config/cage/presets.yml` captures Warashi cage (multi-agent) layout presets that pair with tmux automation.
-- `.config/claude/settings.json` hooks (`vde-monitor-hook`, `vde-monitor-summary`, `vde-notifier`) provide monitoring
-  and notifications around Claude sessions.
-- `mise` installs AI CLIs (`@anthropic-ai/claude-code`, `@google/gemini-cli`, `@openai/codex`, `editprompt`,
-  `@aikidosec/safe-chain`, `sdd-mcp`, `vde-layout`, `vde-notifier`) so they can be invoked anywhere.
+- `.config/claude/settings.json` hooks (`vde-monitor-hook` on tool and lifecycle events, `vt hook claude`, and
+  `vde-notifier` for notifications) plus `compact-guard.sh` provide monitoring and checkpointing around Claude sessions.
+- `mise` pins Bun, Node.js, Go, and the AI CLIs (`@openai/codex`, `@google/gemini-cli`, `@qwen-code/qwen-code`,
+  `@github/copilot`, `editprompt`, `sdd-mcp`, `@aikidosec/safe-chain`, `vde-monitor`, `agent-browser`, `agent-desktop`)
+  together with the Rust helpers (`vde-tmux`, `vde-tmux-manager`, `vde-layout`, `tmux-fuzzy-motion`) so they resolve
+  anywhere.
 - The package manifests install desktop-side agent tooling such as Claude Code, Warashi `cage`, `shitsurae`, and
   `vde-notifier-app`, alongside the CLI helpers used by the shell and tmux workflow.
 
@@ -261,11 +266,11 @@ This repository uses Bun package scripts as the single automation entrypoint (`b
   Git/review tools, cloud/container commands, local data tools, desktop capture helpers, notifications, and fonts.
   Commands are constrained to `install/tap/cask/update/upgrade/cleanup` for safety, while global maintenance is kept in
   explicit Bun tasks.
-- **`Caskfile`** – GUI and desktop casks including 1Password, 1Password CLI, Claude Code, Capso, Draw.io, Finicky,
-  Firefox, Google Chrome, Karabiner-Elements, Obsidian, TablePlus, Visual Studio Code, VLC, Zoom, and local workflow
-  apps such as Warashi `cage`, `arto`, `shitsurae`, and `vde-notifier-app`.
-- **`Masfile`** – Mac App Store IDs for CotEditor, Spark, Transmit, Evernote, DaisyDisk, PopClip, Yoink, LINE,
-  Unclutter, Slack, Paste, and Fantastical, plus a commented history of previous installs.
+- **`Caskfile`** – GUI and desktop casks including 1Password, 1Password CLI, Claude Code, Cursor, Zed, Raycast, Stats,
+  Capso, Draw.io, Finicky, Firefox, Google Chrome, Brave, Obsidian, Notion, TablePlus, Visual Studio Code, VLC, Zoom,
+  and local workflow apps such as Warashi `cage`, `arto`, `shitsurae`, and `vde-notifier-app`.
+- **`Masfile`** – Mac App Store IDs for CotEditor, Spark, Transmit 5, Evernote, DaisyDisk, Yoink, LINE, Unclutter,
+  Slack, Paste, and Fantastical 2, plus a commented history of previous installs.
 - **`package.json` / `bun.lock`** – define Bun task aliases and pin the script dependencies.
 - **`deno.json`** – retains settings and imports for the Deno-based Git prompt daemon and its tests.
 - **`stylua.toml` & `cspell.json`** – keep Lua and documentation formatting consistent before committing changes.
