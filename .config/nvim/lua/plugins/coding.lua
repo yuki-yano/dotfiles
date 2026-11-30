@@ -1613,33 +1613,22 @@ return {
     end,
   },
   {
-    'yuki-yano/haritsuke.vim',
+    'yuki-yano/haritsuke.nvim',
     dev = true,
     lazy = false,
-    dependencies = {
-      'vim-denops/denops.vim',
-    },
     init = function()
-      vim.g.haritsuke_config = {
-        persist_path = vim.fn.stdpath('cache') .. '/haritsuke',
-        max_entries = 10000,
-        operator_replace_single_undo = true,
-        sync_registers = true,
-        debug = false,
-      }
-
       vim.keymap.set({ 'n', 'x' }, 'p', '<Plug>(haritsuke-p)')
       vim.keymap.set({ 'n', 'x' }, 'P', '<Plug>(haritsuke-P)')
       vim.keymap.set({ 'n' }, '<Tab>', function()
-        return vim.fn['haritsuke#is_active']() and '<Plug>(haritsuke-toggle-smart-indent)' or '<Tab>'
+        return require('haritsuke').is_active() and '<Plug>(haritsuke-toggle-smart-indent)' or '<Tab>'
       end, { expr = true })
       -- vim.keymap.set({ 'n' }, 'gp', '<Plug>(haritsuke-gp)')
       -- vim.keymap.set({ 'n' }, 'gP', '<Plug>(haritsuke-gP)')
       vim.keymap.set({ 'n' }, '<C-p>', function()
-        return vim.fn['haritsuke#is_active']() and '<Plug>(haritsuke-prev)' or '<Plug>(ctrl-p)'
+        return require('haritsuke').is_active() and '<Plug>(haritsuke-prev)' or '<Plug>(ctrl-p)'
       end, { expr = true })
       vim.keymap.set({ 'n' }, '<C-n>', function()
-        return vim.fn['haritsuke#is_active']() and '<Plug>(haritsuke-next)' or '<Plug>(ctrl-n)'
+        return require('haritsuke').is_active() and '<Plug>(haritsuke-next)' or '<Plug>(ctrl-n)'
       end, { expr = true })
       vim.keymap.set({ 'o', 'x' }, 'iP', '<Plug>(haritsuke-textobj-inner)')
       vim.keymap.set({ 'o', 'x' }, 'aP', '<Plug>(haritsuke-textobj-outer)')
@@ -1648,7 +1637,7 @@ return {
       vim.keymap.set({ 'n' }, 'RR', 'R')
     end,
     config = function()
-      require('denops-lazy').load('haritsuke.vim')
+      require('haritsuke').setup({ persist_path = vim.fn.stdpath('cache') .. '/haritsuke', max_entries = 10000 })
     end,
   },
   {

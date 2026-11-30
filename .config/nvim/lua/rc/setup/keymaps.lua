@@ -221,16 +221,7 @@ vim.keymap.set({ 'n', 'x' }, 'sp', function()
 
   vim.fn.setreg('"', regcontents, regtype)
 
-  pcall(
-    vim.fn['haritsuke#notify'],
-    'onTextYankPost',
-    { {
-      operator = 'y',
-      regname = '"',
-      regtype = regtype,
-      regcontents = regcontents,
-    } }
-  )
+  require('haritsuke').record('"')
 
   vim.notify('Copied from OS clipboard to " register', vim.log.levels.INFO)
 end, { silent = true })

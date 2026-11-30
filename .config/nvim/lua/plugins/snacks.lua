@@ -325,7 +325,7 @@ return {
       vim.keymap.set({ 'n' }, '<Plug>(ff)p', function()
         snacks.picker({
           finder = function()
-            local haritsuke_list = vim.fn['haritsuke#list']()
+            local haritsuke_list = require('haritsuke').list()
             local items = {}
 
             for i, entry in ipairs(haritsuke_list) do
@@ -347,14 +347,7 @@ return {
             picker:close()
             vim.fn.setreg('"', item.yank, item.type)
 
-            pcall(vim.fn['haritsuke#notify'], 'onTextYankPost', {
-              {
-                operator = 'y',
-                regname = '"',
-                regtype = item.type,
-                regcontents = type(item.yank) == 'table' and item.yank or { item.yank },
-              },
-            })
+            require('haritsuke').record('"')
           end,
         })
       end)
