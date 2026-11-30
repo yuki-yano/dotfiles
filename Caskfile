@@ -3,6 +3,7 @@ install --cask 1password
 install --cask antigravity-cli
 install --cask brave-browser
 install --cask capso
+install --cask chatgpt
 install --cask claude-code@latest
 install --cask cursor
 install --cask default-folder-x
@@ -20,6 +21,7 @@ install --cask neohtop
 install --cask notion
 install --cask obs
 install --cask obsidian
+install --cask openlogi
 install --cask raycast
 install --cask sharemouse
 install --cask spotify
