@@ -1050,19 +1050,6 @@ return {
     end,
   },
   {
-    'machakann/vim-highlightedyank',
-    event = { 'TextYankPost' },
-    init = function()
-      vim.g.highlightedyank_highlight_duration = 300
-      vim.api.nvim_create_autocmd({ 'ColorScheme' }, {
-        pattern = { '*' },
-        callback = function()
-          vim.api.nvim_set_hl(0, 'HighlightedyankRegion', { fg = color.base().red, bg = color.base().black })
-        end,
-      })
-    end,
-  },
-  {
     'folke/noice.nvim',
     cond = enable_noice,
     dependencies = {

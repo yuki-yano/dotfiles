@@ -30,9 +30,17 @@ vim.api.nvim_create_autocmd({ 'ColorScheme' }, {
     vim.api.nvim_set_hl(0, 'WinSeparator', color.misc().split.win_separator)
     vim.api.nvim_set_hl(0, 'VertSplit', color.misc().split.vert_split)
     vim.api.nvim_set_hl(0, 'LspInlayHint', { fg = color.base().inlay_hint, bg = 'NONE' })
+    vim.api.nvim_set_hl(0, 'HighlightedyankRegion', { fg = color.base().red, bg = color.base().black })
 
     -- Custom highlight groups for focus states
     vim.api.nvim_set_hl(0, 'NormalInactive', { bg = inactive_background() })
     vim.api.nvim_set_hl(0, 'NormalActive', { bg = normal_background() })
+  end,
+})
+
+vim.api.nvim_create_autocmd({ 'TextYankPost' }, {
+  pattern = { '*' },
+  callback = function()
+    vim.hl.hl_op({ higroup = 'HighlightedyankRegion', timeout = 300 })
   end,
 })
