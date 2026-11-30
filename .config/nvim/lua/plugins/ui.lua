@@ -985,10 +985,6 @@ return {
     'yuki-yano/highlight-undo.nvim',
     lazy = true,
     dev = true,
-    dependencies = {
-      { 'vim-denops/denops.vim' },
-      { 'yuki-yano/denops-lazy.nvim' },
-    },
     keys = {
       { 'u', mode = { 'n' } },
       { '<C-r>', mode = { 'n' } },
@@ -999,10 +995,12 @@ return {
       end, {})
       vim.api.nvim_set_hl(0, 'HighlightUndoAdd', { fg = 'NONE', bg = color.misc().highlight_undo.add })
       vim.api.nvim_set_hl(0, 'HighlightUndoRemoved', { fg = 'NONE', bg = color.misc().highlight_undo.delete })
+      -- vim-repeat maps u / <C-r> on first use unless its <Plug> keys are already mapped to.
+      -- Tradeoff: after u, . no longer repeats the last vim-repeat operation.
+      vim.keymap.set('n', '<Plug>(highlight-undo-keep-u)', '<Plug>(RepeatUndo)')
+      vim.keymap.set('n', '<Plug>(highlight-undo-keep-C-r)', '<Plug>(RepeatRedo)')
     end,
     config = function()
-      require('denops-lazy').load('highlight-undo.nvim')
-      ---@diagnostic disable-next-line: missing-parameter
       require('highlight-undo').setup({
         highlight = {
           added = 'HighlightUndoAdd',
