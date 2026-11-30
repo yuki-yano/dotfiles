@@ -247,7 +247,6 @@
     "superpowers@superpowers-marketplace": false,
     "context-mode@context-mode": false,
     "toolcall-recover@nam-tech-studio": true,
-    "ponytail@ponytail": true,
     "pstack@pstack-claude": true
   },
   "extraKnownMarketplaces": {
@@ -267,12 +266,6 @@
       "source": {
         "source": "github",
         "repo": "nam-tech-studio/toolcall-recover"
-      }
-    },
-    "ponytail": {
-      "source": {
-        "source": "github",
-        "repo": "DietrichGebert/ponytail"
       }
     },
     "pstack-claude": {

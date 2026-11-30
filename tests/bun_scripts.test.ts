@@ -82,15 +82,14 @@ const bin = basename(process.argv[1]);
 const args = process.argv.slice(2);
 appendFileSync(process.env.MOCK_LOG, JSON.stringify({ bin, args, key: process.env.PANEPILOT_API_KEY ?? null }) + "\\n");
 if (bin === "claude" || bin === "codex") {
-  if (args.join(" ") === "plugin marketplace list") console.log("ponytail superpowers-marketplace");
+  if (args.join(" ") === "plugin marketplace list") console.log("superpowers-marketplace");
   if (args[0] === "plugin" && args[1] === "list") {
     const pstack = process.env.MOCK_PSTACK_INSTALLED === "1";
     if (bin === "claude") console.log(JSON.stringify([
       { id: "superpowers@superpowers-marketplace", enabled: false },
-      { id: "ponytail@ponytail", enabled: true },
       ...(pstack ? [{ id: "pstack@pstack-claude", enabled: true }] : []),
     ]));
-    else console.log("superpowers@openai-curated installed, enabled\\nponytail@ponytail installed, enabled" + (pstack ? "\\npstack@pstack-claude installed, enabled" : ""));
+    else console.log("superpowers@openai-curated installed, enabled" + (pstack ? "\\npstack@pstack-claude installed, enabled" : ""));
   }
   if (bin === "claude" && (args.includes("pstack@pstack-claude") || args.includes("michael-denyer/pstack-claude"))) {
     const profile = process.env.CLAUDE_CONFIG_DIR || join(process.env.HOME, ".claude");

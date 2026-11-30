@@ -34,7 +34,7 @@ const COPILOT_DIR = `${HOME}/.copilot`;
 const AGENTS_SKILLS_DIR = `${HOME}/.agents/skills`;
 const CLAUDE_SKILLS_DIR = `${CLAUDE_DIR}/skills`;
 const COPILOT_SKILLS_DIR = `${COPILOT_DIR}/skills`;
-type CodexPluginId = "superpowers" | "ponytail" | "pstack";
+type CodexPluginId = "superpowers" | "pstack";
 
 type CodexPluginDefinition = {
   id: CodexPluginId;
@@ -51,14 +51,6 @@ const CODEX_PLUGIN_DEFINITIONS: readonly CodexPluginDefinition[] = [
     plugin: "superpowers@openai-curated",
   },
   {
-    id: "ponytail",
-    plugin: "ponytail@ponytail",
-    marketplace: {
-      name: "ponytail",
-      source: "DietrichGebert/ponytail",
-    },
-  },
-  {
     id: "pstack",
     plugin: "pstack@pstack-claude",
     marketplace: {
@@ -68,7 +60,7 @@ const CODEX_PLUGIN_DEFINITIONS: readonly CodexPluginDefinition[] = [
   },
 ];
 
-export type ClaudePluginId = "superpowers" | "ponytail" | "pstack";
+export type ClaudePluginId = "superpowers" | "pstack";
 
 export type ClaudePluginDefinition = {
   id: ClaudePluginId;
@@ -85,13 +77,6 @@ export const CLAUDE_PLUGIN_DEFINITIONS: readonly ClaudePluginDefinition[] = [
     marketplaceSource: "obra/superpowers-marketplace",
     plugin: "superpowers@superpowers-marketplace",
     enabled: false,
-  },
-  {
-    id: "ponytail",
-    marketplaceName: "ponytail",
-    marketplaceSource: "DietrichGebert/ponytail",
-    plugin: "ponytail@ponytail",
-    enabled: true,
   },
   {
     id: "pstack",
