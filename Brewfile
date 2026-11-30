@@ -50,7 +50,6 @@ install watch watchman
 ## Cloud & Container
 install orbstack
 install awscli session-manager-plugin
-install tailscale
 install lego
 install lume
 install lambdalisue/vitro/vitro
