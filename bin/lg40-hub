@@ -1,0 +1,965 @@
+#!/usr/bin/env swift
+
+import Foundation
+import IOKit
+import IOKit.usb
+
+// MARK: - Constants for LG 40U990A-W USB Topology
+
+enum LG40Const {
+    static let intelUSB3HubVID: UInt16 = 0x8087
+    static let intelUSB3HubPID: UInt16 = 0x5787
+
+    static let frescoUSB2HubVID: UInt16 = 0x1d5c
+    static let frescoUSB2HubPID: UInt16 = 0x5801
+
+    static let lgTIControllerVID: UInt16 = 0x0451
+    static let lgTIControllerPID: UInt16 = 0xace1
+
+    static let genesysVID: UInt16 = 0x05e3
+    static let genesysUSB3HubPID: UInt16 = 0x0625
+    static let genesysUSB2HubPID: UInt16 = 0x0610
+
+    static let lgMonitorControlsVID: UInt16 = 0x043e
+    static let lgMonitorControlsPID: UInt16 = 0x9a39
+
+    static let internalHubPort: UInt16 = 4
+
+    // USB Hub Class Feature Selectors
+    static let featPortReset: UInt16 = 4
+    static let featPortPower: UInt16 = 8
+    static let featBHPortReset: UInt16 = 28 // USB 3.x Warm Reset
+}
+
+// MARK: - IOKit UUID Helpers
+
+let kIOUSBDeviceUserClientTypeID_UUID = CFUUIDGetConstantUUIDWithBytes(
+    nil,
+    0x9d, 0xc7, 0xb7, 0x80, 0x9e, 0xc0, 0x11, 0xd4,
+    0xa5, 0x4f, 0x00, 0x0a, 0x27, 0x05, 0x28, 0x61
+)!
+
+let kIOCFPlugInInterfaceID_UUID = CFUUIDGetConstantUUIDWithBytes(
+    nil,
+    0xC2, 0x44, 0xE8, 0x58, 0x10, 0x9C, 0x11, 0xD4,
+    0x91, 0xD4, 0x00, 0x50, 0xE4, 0xC6, 0x42, 0x6F
+)!
+
+// IOUSBDeviceInterface187 (includes USBDeviceReEnumerate + DeviceRequest)
+let kIOUSBDeviceInterfaceID187_UUID = CFUUIDGetConstantUUIDWithBytes(
+    nil,
+    0x3c, 0x9e, 0xe1, 0xeb, 0x24, 0x02, 0x11, 0xb2,
+    0x8e, 0x7e, 0x00, 0x0a, 0x27, 0x80, 0x1e, 0x86
+)!
+
+// MARK: - Data Structures
+
+struct USBDeviceInfo: Codable {
+    let name: String
+    let vendorName: String
+    let vid: UInt16
+    let pid: UInt16
+    let locationID: UInt32
+    let speedMbps: Double
+    let powerAllocatedMa: Int?
+
+    var vidPidHex: String {
+        String(format: "0x%04x:0x%04x", vid, pid)
+    }
+
+    var locationHex: String {
+        String(format: "0x%08x", locationID)
+    }
+}
+
+struct PortStatusInfo: Codable {
+    let port: UInt16
+    let rawStatus: UInt16
+    let rawChange: UInt16
+    let connected: Bool
+    let enabled: Bool
+    let powered: Bool
+    let overCurrent: Bool
+    let reset: Bool
+}
+
+struct HubInfo: Codable {
+    let label: String
+    let isUSB3: Bool
+    let vid: UInt16
+    let pid: UInt16
+    let locationID: UInt32
+    let numPorts: Int
+    let pppsSupported: Bool
+    let wHubCharacteristics: UInt16
+    let ports: [PortStatusInfo]
+}
+
+struct MountedVolumeInfo: Codable {
+    let bsdDisk: String
+    let volumeName: String
+    let mountPoint: String
+    let deviceModel: String
+}
+
+struct MonitorStatus: Codable {
+    let monitorDetected: Bool
+    let busPrefixHex: String?
+    let parentUSB3Hub: HubInfo?
+    let parentUSB2Hub: HubInfo?
+    let internalUSB3HubAlive: Bool
+    let internalUSB2HubAlive: Bool
+    let lgMonitorControlsAlive: Bool
+    let downstreamDevices: [USBDeviceInfo]
+    let mountedVolumes: [MountedVolumeInfo]
+    let healthy: Bool
+}
+
+// MARK: - USB Device Handle Wrapper
+
+final class USBDeviceHandle {
+    private let service: io_service_t
+    private var plugin: UnsafeMutablePointer<UnsafeMutablePointer<IOCFPlugInInterface>?>?
+    private var dev: UnsafeMutablePointer<UnsafeMutablePointer<IOUSBDeviceInterface187>?>?
+
+    init?(service: io_service_t) {
+        self.service = service
+        IOObjectRetain(service)
+
+        var score: Int32 = 0
+        let kr = IOCreatePlugInInterfaceForService(
+            service,
+            kIOUSBDeviceUserClientTypeID_UUID,
+            kIOCFPlugInInterfaceID_UUID,
+            &plugin,
+            &score
+        )
+        guard kr == KERN_SUCCESS, let plugin = plugin else {
+            IOObjectRelease(service)
+            return nil
+        }
+
+        var rawIntf: UnsafeMutableRawPointer?
+        let qkr = plugin.pointee?.pointee.QueryInterface(
+            plugin,
+            CFUUIDGetUUIDBytes(kIOUSBDeviceInterfaceID187_UUID),
+            &rawIntf
+        )
+        guard qkr == S_OK, let rawIntf = rawIntf else {
+            _ = plugin.pointee?.pointee.Release(plugin)
+            self.plugin = nil
+            IOObjectRelease(service)
+            return nil
+        }
+        self.dev = rawIntf.assumingMemoryBound(to: UnsafeMutablePointer<IOUSBDeviceInterface187>?.self)
+    }
+
+    deinit {
+        if let dev = dev {
+            _ = dev.pointee?.pointee.Release(dev)
+        }
+        if let plugin = plugin {
+            _ = plugin.pointee?.pointee.Release(plugin)
+        }
+        IOObjectRelease(service)
+    }
+
+    func controlTransfer(
+        bmRequestType: UInt8,
+        bRequest: UInt8,
+        wValue: UInt16,
+        wIndex: UInt16,
+        data: inout [UInt8]
+    ) -> (kernReturn: IOReturn, lenDone: UInt32) {
+        guard let dev = dev, let fn = dev.pointee?.pointee.DeviceRequest else {
+            return (kIOReturnNotOpen, 0)
+        }
+        let length = UInt16(data.count)
+        if length == 0 {
+            var req = IOUSBDevRequest(
+                bmRequestType: bmRequestType,
+                bRequest: bRequest,
+                wValue: wValue,
+                wIndex: wIndex,
+                wLength: 0,
+                pData: nil,
+                wLenDone: 0
+            )
+            let kr = fn(dev, &req)
+            return (kr, req.wLenDone)
+        } else {
+            var lenDone: UInt32 = 0
+            let kr: IOReturn = data.withUnsafeMutableBytes { rawBuf in
+                var req = IOUSBDevRequest(
+                    bmRequestType: bmRequestType,
+                    bRequest: bRequest,
+                    wValue: wValue,
+                    wIndex: wIndex,
+                    wLength: length,
+                    pData: rawBuf.baseAddress,
+                    wLenDone: 0
+                )
+                let res = fn(dev, &req)
+                lenDone = req.wLenDone
+                return res
+            }
+            return (kr, lenDone)
+        }
+    }
+
+    func readHubDescriptor(isUSB3: Bool) -> (numPorts: Int, wHubCharacteristics: UInt16)? {
+        let descType: UInt16 = isUSB3 ? 0x2A : 0x29
+        var buf = [UInt8](repeating: 0, count: 16)
+        let (kr, len) = controlTransfer(
+            bmRequestType: 0xA0,
+            bRequest: 0x06,
+            wValue: descType << 8,
+            wIndex: 0,
+            data: &buf
+        )
+        guard kr == KERN_SUCCESS, len >= 5 else { return nil }
+        let numPorts = Int(buf[2])
+        let wHubChar = UInt16(buf[3]) | (UInt16(buf[4]) << 8)
+        return (numPorts, wHubChar)
+    }
+
+    func getPortStatus(port: UInt16, isUSB3: Bool) -> PortStatusInfo? {
+        var buf = [UInt8](repeating: 0, count: 4)
+        let (kr, len) = controlTransfer(
+            bmRequestType: 0xA3,
+            bRequest: 0x00,
+            wValue: 0,
+            wIndex: port,
+            data: &buf
+        )
+        guard kr == KERN_SUCCESS, len >= 4 else { return nil }
+        let status = UInt16(buf[0]) | (UInt16(buf[1]) << 8)
+        let change = UInt16(buf[2]) | (UInt16(buf[3]) << 8)
+        let powerBit: UInt16 = isUSB3 ? 0x0200 : 0x0100
+        return PortStatusInfo(
+            port: port,
+            rawStatus: status,
+            rawChange: change,
+            connected: (status & 0x0001) != 0,
+            enabled: (status & 0x0002) != 0,
+            powered: (status & powerBit) != 0,
+            overCurrent: (status & 0x0008) != 0,
+            reset: (status & 0x0010) != 0
+        )
+    }
+
+    func setPortFeature(port: UInt16, feature: UInt16) -> IOReturn {
+        var empty: [UInt8] = []
+        return controlTransfer(
+            bmRequestType: 0x23,
+            bRequest: 0x03,
+            wValue: feature,
+            wIndex: port,
+            data: &empty
+        ).kernReturn
+    }
+
+    func clearPortFeature(port: UInt16, feature: UInt16) -> IOReturn {
+        var empty: [UInt8] = []
+        return controlTransfer(
+            bmRequestType: 0x23,
+            bRequest: 0x01,
+            wValue: feature,
+            wIndex: port,
+            data: &empty
+        ).kernReturn
+    }
+
+    func reEnumerate() -> IOReturn {
+        guard let dev = dev,
+              let openSeize = dev.pointee?.pointee.USBDeviceOpenSeize,
+              let closeFn = dev.pointee?.pointee.USBDeviceClose,
+              let reEnum = dev.pointee?.pointee.USBDeviceReEnumerate else {
+            return kIOReturnUnsupported
+        }
+        let okr = openSeize(dev)
+        guard okr == KERN_SUCCESS else { return okr }
+        let rkr = reEnum(dev, 0)
+        _ = closeFn(dev)
+        return rkr
+    }
+}
+
+// MARK: - USB Enumeration & Topology Discovery
+
+struct RawUSBEntry {
+    let service: io_service_t
+    let info: USBDeviceInfo
+}
+
+func enumerateAllUSBDevices() -> [RawUSBEntry] {
+    var results: [RawUSBEntry] = []
+    let matching = IOServiceMatching(kIOUSBDeviceClassName)
+    var iter: io_iterator_t = 0
+    guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iter) == KERN_SUCCESS else {
+        return results
+    }
+    defer { IOObjectRelease(iter) }
+
+    var svc = IOIteratorNext(iter)
+    while svc != 0 {
+        var propsRef: Unmanaged<CFMutableDictionary>?
+        if IORegistryEntryCreateCFProperties(svc, &propsRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+           let props = propsRef?.takeRetainedValue() as? [String: Any],
+           let vidNum = props["idVendor"] as? Int,
+           let pidNum = props["idProduct"] as? Int,
+           let locNum = props["locationID"] as? Int {
+            let name = (props["USB Product Name"] as? String)
+                ?? (props["kUSBProductString"] as? String)
+                ?? "Unknown"
+            let vendor = (props["USB Vendor Name"] as? String)
+                ?? (props["kUSBVendorString"] as? String)
+                ?? "Unknown"
+            let linkSpeed = (props["UsbLinkSpeed"] as? Double) ?? 0
+            let info = USBDeviceInfo(
+                name: name,
+                vendorName: vendor,
+                vid: UInt16(truncatingIfNeeded: vidNum),
+                pid: UInt16(truncatingIfNeeded: pidNum),
+                locationID: UInt32(truncatingIfNeeded: locNum),
+                speedMbps: linkSpeed / 1_000_000.0,
+                powerAllocatedMa: props["Bus Power Available"] as? Int
+            )
+            results.append(RawUSBEntry(service: svc, info: info))
+        } else {
+            IOObjectRelease(svc)
+        }
+        svc = IOIteratorNext(iter)
+    }
+    return results
+}
+
+func releaseEntries(_ entries: [RawUSBEntry]) {
+    for e in entries {
+        IOObjectRelease(e.service)
+    }
+}
+
+func find40U990ABusPrefix(entries: [RawUSBEntry]) -> UInt32? {
+    // Primary anchor: LG Electronics TI PD controller (0451:ace1) attached to Fresco Logic USB2 hub (1d5c:5801)
+    if let lgTI = entries.first(where: {
+        $0.info.vid == LG40Const.lgTIControllerVID && $0.info.pid == LG40Const.lgTIControllerPID
+    }) {
+        return lgTI.info.locationID & 0xFF000000
+    }
+    // Fallback: bus that has both Intel 8087:5787 and Fresco 1d5c:5801
+    let intelBuses = Set(entries.filter {
+        $0.info.vid == LG40Const.intelUSB3HubVID && $0.info.pid == LG40Const.intelUSB3HubPID
+    }.map { $0.info.locationID & 0xFF000000 })
+    let frescoBuses = Set(entries.filter {
+        $0.info.vid == LG40Const.frescoUSB2HubVID && $0.info.pid == LG40Const.frescoUSB2HubPID
+    }.map { $0.info.locationID & 0xFF000000 })
+    return intelBuses.intersection(frescoBuses).first
+}
+
+func inspectHub(entry: RawUSBEntry, label: String, isUSB3: Bool) -> HubInfo? {
+    guard let handle = USBDeviceHandle(service: entry.service),
+          let desc = handle.readHubDescriptor(isUSB3: isUSB3) else {
+        return nil
+    }
+    var ports: [PortStatusInfo] = []
+    for p in 1...max(1, desc.numPorts) {
+        if let st = handle.getPortStatus(port: UInt16(p), isUSB3: isUSB3) {
+            ports.append(st)
+        }
+    }
+    return HubInfo(
+        label: label,
+        isUSB3: isUSB3,
+        vid: entry.info.vid,
+        pid: entry.info.pid,
+        locationID: entry.info.locationID,
+        numPorts: desc.numPorts,
+        pppsSupported: (desc.wHubCharacteristics & 0x03) == 1,
+        wHubCharacteristics: desc.wHubCharacteristics,
+        ports: ports
+    )
+}
+
+// MARK: - Shell / Disk Utilities
+
+@discardableResult
+func runCommand(_ path: String, _ args: [String]) -> (code: Int32, stdout: String, stderr: String) {
+    let proc = Process()
+    proc.executableURL = URL(fileURLWithPath: path)
+    proc.arguments = args
+    let outPipe = Pipe()
+    let errPipe = Pipe()
+    proc.standardOutput = outPipe
+    proc.standardError = errPipe
+    do {
+        try proc.run()
+        proc.waitUntilExit()
+    } catch {
+        return (-1, "", error.localizedDescription)
+    }
+    let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+    let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+    return (
+        proc.terminationStatus,
+        String(data: outData, encoding: .utf8) ?? "",
+        String(data: errData, encoding: .utf8) ?? ""
+    )
+}
+
+func isTimeMachineRunning() -> Bool {
+    let res = runCommand("/usr/bin/tmutil", ["status"])
+    return res.stdout.contains("Running = 1")
+}
+
+/// Find mounted external volumes whose physical USB device is under `busPrefix`
+func findMountedVolumesUnderBus(busPrefix: UInt32) -> [MountedVolumeInfo] {
+    var volumes: [MountedVolumeInfo] = []
+
+    // Map BSD whole-disk names (e.g. disk4) attached to IOUSBHostDevice under busPrefix
+    let matching = IOServiceMatching("IOMedia")
+    var iter: io_iterator_t = 0
+    guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iter) == KERN_SUCCESS else {
+        return volumes
+    }
+    defer { IOObjectRelease(iter) }
+
+    var bsdToModel: [String: String] = [:]
+    var svc = IOIteratorNext(iter)
+    while svc != 0 {
+        defer { IOObjectRelease(svc); svc = IOIteratorNext(iter) }
+        var propsRef: Unmanaged<CFMutableDictionary>?
+        guard IORegistryEntryCreateCFProperties(svc, &propsRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+              let props = propsRef?.takeRetainedValue() as? [String: Any],
+              (props["Whole"] as? Bool) == true,
+              let bsdName = props["BSD Name"] as? String else {
+            continue
+        }
+        // Walk ancestors to see if this media belongs to a USB device on busPrefix
+        var cur = svc
+        IOObjectRetain(cur)
+        var matchedModel: String?
+        for _ in 0..<14 {
+            var parent: io_registry_entry_t = 0
+            if IORegistryEntryGetParentEntry(cur, kIOServicePlane, &parent) != KERN_SUCCESS {
+                break
+            }
+            IOObjectRelease(cur)
+            cur = parent
+            var pRef: Unmanaged<CFMutableDictionary>?
+            if IORegistryEntryCreateCFProperties(cur, &pRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+               let p = pRef?.takeRetainedValue() as? [String: Any],
+               let locNum = p["locationID"] as? Int {
+                let loc = UInt32(truncatingIfNeeded: locNum)
+                if (loc & 0xFF000000) == busPrefix {
+                    matchedModel = (p["USB Product Name"] as? String)
+                        ?? (p["kUSBProductString"] as? String)
+                        ?? "USB Storage"
+                }
+                break
+            }
+        }
+        IOObjectRelease(cur)
+        if let model = matchedModel {
+            bsdToModel[bsdName] = model
+        }
+    }
+
+    guard !bsdToModel.isEmpty else { return volumes }
+
+    // Use `diskutil list -plist` to map physical disks -> synthesized APFS containers -> mounted volumes
+    let listRes = runCommand("/usr/sbin/diskutil", ["list", "-plist"])
+    guard listRes.code == 0,
+          let plistData = listRes.stdout.data(using: .utf8),
+          let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
+          let allDisks = plist["AllDisksAndPartitions"] as? [[String: Any]] else {
+        return volumes
+    }
+
+    // Collect APFS container disks whose physical store belongs to our physical disks
+    var containerToPhysical: [String: String] = [:]
+    for d in allDisks {
+        guard let devId = d["DeviceIdentifier"] as? String else { continue }
+        if let physStores = d["APFSPhysicalStores"] as? [[String: Any]] {
+            for store in physStores {
+                if let storeId = store["DeviceIdentifier"] as? String {
+                    for physDisk in bsdToModel.keys {
+                        if storeId == physDisk || storeId.hasPrefix(physDisk + "s") {
+                            containerToPhysical[devId] = physDisk
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for d in allDisks {
+        guard let devId = d["DeviceIdentifier"] as? String else { continue }
+        // Direct partitions (exFAT/HFS+)
+        if let model = bsdToModel[devId], let parts = d["Partitions"] as? [[String: Any]] {
+            for p in parts {
+                if let mp = p["MountPoint"] as? String, !mp.isEmpty {
+                    let volName = (p["VolumeName"] as? String) ?? URL(fileURLWithPath: mp).lastPathComponent
+                    volumes.append(MountedVolumeInfo(
+                        bsdDisk: devId,
+                        volumeName: volName,
+                        mountPoint: mp,
+                        deviceModel: model
+                    ))
+                }
+            }
+        }
+        // APFS volumes inside synthesized container
+        if let physDisk = containerToPhysical[devId],
+           let model = bsdToModel[physDisk],
+           let apfsVols = d["APFSVolumes"] as? [[String: Any]] {
+            for v in apfsVols {
+                if let mp = v["MountPoint"] as? String, !mp.isEmpty {
+                    let volName = (v["VolumeName"] as? String) ?? URL(fileURLWithPath: mp).lastPathComponent
+                    volumes.append(MountedVolumeInfo(
+                        bsdDisk: physDisk,
+                        volumeName: volName,
+                        mountPoint: mp,
+                        deviceModel: model
+                    ))
+                }
+            }
+        }
+    }
+
+    return volumes
+}
+
+// MARK: - Core Operations
+
+func collectStatus() -> MonitorStatus {
+    let entries = enumerateAllUSBDevices()
+    defer { releaseEntries(entries) }
+
+    guard let busPrefix = find40U990ABusPrefix(entries: entries) else {
+        return MonitorStatus(
+            monitorDetected: false,
+            busPrefixHex: nil,
+            parentUSB3Hub: nil,
+            parentUSB2Hub: nil,
+            internalUSB3HubAlive: false,
+            internalUSB2HubAlive: false,
+            lgMonitorControlsAlive: false,
+            downstreamDevices: [],
+            mountedVolumes: [],
+            healthy: false
+        )
+    }
+
+    let onBus = entries.filter { ($0.info.locationID & 0xFF000000) == busPrefix }
+    let intelEntry = onBus.first {
+        $0.info.vid == LG40Const.intelUSB3HubVID && $0.info.pid == LG40Const.intelUSB3HubPID
+    }
+    let frescoEntry = onBus.first {
+        $0.info.vid == LG40Const.frescoUSB2HubVID && $0.info.pid == LG40Const.frescoUSB2HubPID
+    }
+
+    let usb3HubInfo = intelEntry.flatMap { inspectHub(entry: $0, label: "Intel USB3 HUB (40U990A)", isUSB3: true) }
+    let usb2HubInfo = frescoEntry.flatMap { inspectHub(entry: $0, label: "Fresco USB2 Hub (40U990A)", isUSB3: false) }
+
+    let internalUSB3Alive = onBus.contains {
+        $0.info.vid == LG40Const.genesysVID && $0.info.pid == LG40Const.genesysUSB3HubPID
+    }
+    let internalUSB2Alive = onBus.contains {
+        $0.info.vid == LG40Const.genesysVID && $0.info.pid == LG40Const.genesysUSB2HubPID
+    }
+    let lgControlsAlive = onBus.contains {
+        $0.info.vid == LG40Const.lgMonitorControlsVID && $0.info.pid == LG40Const.lgMonitorControlsPID
+    }
+
+    let downstream = onBus.map { $0.info }.filter { dev in
+        let isParent = (dev.vid == LG40Const.intelUSB3HubVID && dev.pid == LG40Const.intelUSB3HubPID)
+            || (dev.vid == LG40Const.frescoUSB2HubVID && dev.pid == LG40Const.frescoUSB2HubPID)
+            || (dev.vid == LG40Const.lgTIControllerVID && dev.pid == LG40Const.lgTIControllerPID)
+            || (dev.vid == LG40Const.genesysVID && (dev.pid == LG40Const.genesysUSB3HubPID || dev.pid == LG40Const.genesysUSB2HubPID || dev.pid == 0x0608))
+        return !isParent
+    }.sorted { $0.locationID < $1.locationID }
+
+    let mounted = findMountedVolumesUnderBus(busPrefix: busPrefix)
+
+    return MonitorStatus(
+        monitorDetected: true,
+        busPrefixHex: String(format: "0x%08x", busPrefix),
+        parentUSB3Hub: usb3HubInfo,
+        parentUSB2Hub: usb2HubInfo,
+        internalUSB3HubAlive: internalUSB3Alive,
+        internalUSB2HubAlive: internalUSB2Alive,
+        lgMonitorControlsAlive: lgControlsAlive,
+        downstreamDevices: downstream,
+        mountedVolumes: mounted,
+        healthy: internalUSB3Alive && internalUSB2Alive
+    )
+}
+
+func printStatus(_ st: MonitorStatus, json: Bool) {
+    if json {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? enc.encode(st), let str = String(data: data, encoding: .utf8) {
+            print(str)
+        }
+        return
+    }
+
+    if !st.monitorDetected {
+        print("[ERROR] LG 40U990A-W not detected on USB/Thunderbolt bus.")
+        return
+    }
+
+    let healthBadge = st.healthy ? "HEALTHY" : "DEGRADED (Internal USB Hub Missing!)"
+    print("LG 40U990A-W USB Hub Status: \(healthBadge)")
+    print("  Bus Prefix          : \(st.busPrefixHex ?? "-")")
+    if let h3 = st.parentUSB3Hub {
+        let p4 = h3.ports.first { $0.port == LG40Const.internalHubPort }
+        let p4Str = p4.map { "conn=\($0.connected ? 1 : 0) en=\($0.enabled ? 1 : 0) pwr=\($0.powered ? 1 : 0) raw=\(String(format: "0x%04x", $0.rawStatus))" } ?? "n/a"
+        print("  Parent USB3 Hub     : \(String(format: "0x%04x:0x%04x", h3.vid, h3.pid)) @ \(String(format: "0x%08x", h3.locationID)) (PPPS=\(h3.pppsSupported), Port4: \(p4Str))")
+    }
+    if let h2 = st.parentUSB2Hub {
+        let p4 = h2.ports.first { $0.port == LG40Const.internalHubPort }
+        let p4Str = p4.map { "conn=\($0.connected ? 1 : 0) en=\($0.enabled ? 1 : 0) pwr=\($0.powered ? 1 : 0) raw=\(String(format: "0x%04x", $0.rawStatus))" } ?? "n/a"
+        print("  Parent USB2 Hub     : \(String(format: "0x%04x:0x%04x", h2.vid, h2.pid)) @ \(String(format: "0x%08x", h2.locationID)) (PPPS=\(h2.pppsSupported), Port4: \(p4Str))")
+    }
+    print("  Internal USB3.2 Hub : \(st.internalUSB3HubAlive ? "OK" : "MISSING")")
+    print("  Internal USB2.1 Hub : \(st.internalUSB2HubAlive ? "OK" : "MISSING")")
+    print("  LG Monitor Controls : \(st.lgMonitorControlsAlive ? "OK" : "MISSING")")
+
+    print("\nDownstream Devices (\(st.downstreamDevices.count)):")
+    if st.downstreamDevices.isEmpty {
+        print("  (none)")
+    } else {
+        for d in st.downstreamDevices {
+            let spd = d.speedMbps >= 1000
+                ? String(format: "%.0f Gb/s", d.speedMbps / 1000.0)
+                : String(format: "%.0f Mb/s", d.speedMbps)
+            print("  - \(d.name) [\(d.vidPidHex)] @ \(d.locationHex) (\(spd))")
+        }
+    }
+
+    print("\nMounted External Volumes on 40U990A-W (\(st.mountedVolumes.count)):")
+    if st.mountedVolumes.isEmpty {
+        print("  (none)")
+    } else {
+        for v in st.mountedVolumes {
+            print("  - \(v.volumeName) -> \(v.mountPoint) (/dev/\(v.bsdDisk), \(v.deviceModel))")
+        }
+    }
+}
+
+func printProbe() {
+    let entries = enumerateAllUSBDevices()
+    defer { releaseEntries(entries) }
+
+    guard let busPrefix = find40U990ABusPrefix(entries: entries) else {
+        print("[ERROR] LG 40U990A-W not detected.")
+        return
+    }
+    print(String(format: "Probing LG 40U990A-W parent hubs on bus 0x%08x:\n", busPrefix))
+    let onBus = entries.filter { ($0.info.locationID & 0xFF000000) == busPrefix }
+    for (label, vid, pid, isUSB3) in [
+        ("Intel USB3 HUB", LG40Const.intelUSB3HubVID, LG40Const.intelUSB3HubPID, true),
+        ("Fresco USB2 Hub", LG40Const.frescoUSB2HubVID, LG40Const.frescoUSB2HubPID, false),
+    ] {
+        guard let entry = onBus.first(where: { $0.info.vid == vid && $0.info.pid == pid }),
+              let info = inspectHub(entry: entry, label: label, isUSB3: isUSB3) else {
+            print("\(label): NOT FOUND")
+            continue
+        }
+        print("\(label) [\(String(format: "0x%04x:0x%04x", vid, pid))] @ \(String(format: "0x%08x", info.locationID))")
+        print("  Ports: \(info.numPorts), wHubCharacteristics: \(String(format: "0x%04x", info.wHubCharacteristics)), PPPS: \(info.pppsSupported)")
+        for p in info.ports {
+            print(String(
+                format: "  Port %d: status=0x%04x change=0x%04x [conn=%d en=%d pwr=%d oc=%d rst=%d]",
+                p.port, p.rawStatus, p.rawChange,
+                p.connected ? 1 : 0, p.enabled ? 1 : 0, p.powered ? 1 : 0,
+                p.overCurrent ? 1 : 0, p.reset ? 1 : 0
+            ))
+        }
+        print("")
+    }
+}
+
+enum ResetMode: String {
+    case power
+    case warmreset
+    case reset
+    case reenum
+    case all
+}
+
+func performReset(mode: ResetMode, delaySec: Double, force: Bool, dryRun: Bool, waitSec: Double) -> Int32 {
+    let before = collectStatus()
+    guard before.monitorDetected, let busPrefixHex = before.busPrefixHex else {
+        fputs("[ERROR] LG 40U990A-W not detected on USB/Thunderbolt bus.\n", stderr)
+        return 1
+    }
+    print("Target: LG 40U990A-W on bus \(busPrefixHex) (mode=\(mode.rawValue), delay=\(delaySec)s)")
+
+    // Safety check 1: Time Machine
+    if !before.mountedVolumes.isEmpty && isTimeMachineRunning() {
+        if !force {
+            fputs("[ABORT] Time Machine backup is currently running. Wait for it to finish or pass --force.\n", stderr)
+            return 3
+        }
+        print("[WARN] Time Machine is running, continuing due to --force.")
+    }
+
+    // Safety check 2: Clean unmount any mounted disks on 40U990A-W
+    let uniqueDisks = Array(Set(before.mountedVolumes.map { $0.bsdDisk })).sorted()
+    if !uniqueDisks.isEmpty {
+        print("Unmounting \(uniqueDisks.count) disk(s) on 40U990A-W before hub reset:")
+        for d in uniqueDisks {
+            let volNames = before.mountedVolumes.filter { $0.bsdDisk == d }.map { $0.volumeName }.joined(separator: ", ")
+            if dryRun {
+                print("  [dry-run] diskutil unmountDisk /dev/\(d) (\(volNames))")
+            } else {
+                print("  Unmounting /dev/\(d) (\(volNames))...")
+                let res = runCommand("/usr/sbin/diskutil", ["unmountDisk", "/dev/\(d)"])
+                if res.code != 0 {
+                    fputs("[ABORT] Failed to unmount /dev/\(d): \(res.stderr.trimmingCharacters(in: .whitespacesAndNewlines))\n", stderr)
+                    if !force {
+                        return 4
+                    }
+                    print("[WARN] Continuing due to --force.")
+                } else {
+                    print("  Unmounted /dev/\(d) cleanly.")
+                }
+            }
+        }
+    }
+
+    if dryRun {
+        print("[dry-run] Would execute mode '\(mode.rawValue)' on Port \(LG40Const.internalHubPort) of Intel USB3 HUB & Fresco USB2 Hub.")
+        return 0
+    }
+
+    let entries = enumerateAllUSBDevices()
+    defer { releaseEntries(entries) }
+    guard let busPrefix = find40U990ABusPrefix(entries: entries) else {
+        fputs("[ERROR] Lost 40U990A-W bus before reset.\n", stderr)
+        return 1
+    }
+    let onBus = entries.filter { ($0.info.locationID & 0xFF000000) == busPrefix }
+    let intelEntry = onBus.first { $0.info.vid == LG40Const.intelUSB3HubVID && $0.info.pid == LG40Const.intelUSB3HubPID }
+    let frescoEntry = onBus.first { $0.info.vid == LG40Const.frescoUSB2HubVID && $0.info.pid == LG40Const.frescoUSB2HubPID }
+
+    let intelHandle = intelEntry.flatMap { USBDeviceHandle(service: $0.service) }
+    let frescoHandle = frescoEntry.flatMap { USBDeviceHandle(service: $0.service) }
+
+    let port = LG40Const.internalHubPort
+
+    func runPowerCycle() {
+        print("\n[Step] Powering OFF Port \(port) on companion parent hubs (USB3 + USB2)...")
+        if let h3 = intelHandle {
+            let kr = h3.clearPortFeature(port: port, feature: LG40Const.featPortPower)
+            print(String(format: "  Intel USB3 HUB  Port %d CLEAR_FEATURE(PORT_POWER) -> 0x%08x", port, kr))
+        }
+        if let h2 = frescoHandle {
+            let kr = h2.clearPortFeature(port: port, feature: LG40Const.featPortPower)
+            print(String(format: "  Fresco USB2 Hub Port %d CLEAR_FEATURE(PORT_POWER) -> 0x%08x", port, kr))
+        }
+
+        usleep(300_000)
+        if let st3 = intelHandle?.getPortStatus(port: port, isUSB3: true) {
+            print(String(format: "  [During OFF] USB3 Port %d: status=0x%04x [conn=%d en=%d pwr=%d]", port, st3.rawStatus, st3.connected ? 1 : 0, st3.enabled ? 1 : 0, st3.powered ? 1 : 0))
+        }
+        if let st2 = frescoHandle?.getPortStatus(port: port, isUSB3: false) {
+            print(String(format: "  [During OFF] USB2 Port %d: status=0x%04x [conn=%d en=%d pwr=%d]", port, st2.rawStatus, st2.connected ? 1 : 0, st2.enabled ? 1 : 0, st2.powered ? 1 : 0))
+        }
+
+        let sleepUs = UInt32(max(0.5, delaySec) * 1_000_000.0)
+        print("  Waiting \(delaySec)s...")
+        usleep(sleepUs)
+
+        print("[Step] Powering ON Port \(port) on companion parent hubs...")
+        if let h3 = intelHandle {
+            let kr = h3.setPortFeature(port: port, feature: LG40Const.featPortPower)
+            print(String(format: "  Intel USB3 HUB  Port %d SET_FEATURE(PORT_POWER)   -> 0x%08x", port, kr))
+        }
+        if let h2 = frescoHandle {
+            let kr = h2.setPortFeature(port: port, feature: LG40Const.featPortPower)
+            print(String(format: "  Fresco USB2 Hub Port %d SET_FEATURE(PORT_POWER)   -> 0x%08x", port, kr))
+        }
+    }
+
+    func runPortReset(warm: Bool) {
+        print("\n[Step] Sending \(warm ? "USB3 BH_PORT_RESET (Warm Reset) + USB2 PORT_RESET" : "PORT_RESET") to Port \(port)...")
+        if let h3 = intelHandle {
+            let feat = warm ? LG40Const.featBHPortReset : LG40Const.featPortReset
+            let kr = h3.setPortFeature(port: port, feature: feat)
+            print(String(format: "  Intel USB3 HUB  Port %d SET_FEATURE(%d) -> 0x%08x", port, feat, kr))
+        }
+        if let h2 = frescoHandle {
+            let kr = h2.setPortFeature(port: port, feature: LG40Const.featPortReset)
+            print(String(format: "  Fresco USB2 Hub Port %d SET_FEATURE(PORT_RESET) -> 0x%08x", port, kr))
+        }
+    }
+
+    func runReEnumerate() {
+        print("\n[Step] Requesting USBDeviceReEnumerate on parent hubs...")
+        if let h3 = intelHandle {
+            let kr = h3.reEnumerate()
+            print(String(format: "  Intel USB3 HUB  USBDeviceReEnumerate -> 0x%08x", kr))
+        }
+        if let h2 = frescoHandle {
+            let kr = h2.reEnumerate()
+            print(String(format: "  Fresco USB2 Hub USBDeviceReEnumerate -> 0x%08x", kr))
+        }
+    }
+
+    switch mode {
+    case .power:
+        runPowerCycle()
+    case .warmreset:
+        runPortReset(warm: true)
+    case .reset:
+        runPortReset(warm: false)
+    case .reenum:
+        runReEnumerate()
+    case .all:
+        runPowerCycle()
+        let firstWait = min(10.0, waitSec)
+        let mid = waitForRecovery(timeoutSec: firstWait, expectedDiskCount: uniqueDisks.count)
+        if mid.healthy {
+            let disksReady = uniqueDisks.isEmpty || Set(mid.mountedVolumes.map { $0.bsdDisk }).count >= uniqueDisks.count
+            if disksReady {
+                print("")
+                printStatus(mid, json: false)
+                return 0
+            }
+        } else {
+            print("[Info] Internal hub not yet healthy after power cycle; escalating to warm port reset...")
+            runPortReset(warm: true)
+        }
+    }
+
+    if waitSec > 0 {
+        print("\nWaiting up to \(Int(waitSec))s for internal USB hub & external volumes to recover...")
+        let after = waitForRecovery(timeoutSec: waitSec, expectedDiskCount: uniqueDisks.count)
+        print("")
+        printStatus(after, json: false)
+        return after.healthy ? 0 : 2
+    }
+
+    return 0
+}
+
+func waitForRecovery(timeoutSec: Double, expectedDiskCount: Int) -> MonitorStatus {
+    let deadline = Date().addingTimeInterval(timeoutSec)
+    var lastStatus = collectStatus()
+    while Date() < deadline {
+        lastStatus = collectStatus()
+        let disksReady = expectedDiskCount == 0 || Set(lastStatus.mountedVolumes.map { $0.bsdDisk }).count >= expectedDiskCount
+        if lastStatus.healthy && disksReady {
+            // Brief settle time for any second volume
+            usleep(1_000_000)
+            return collectStatus()
+        }
+        usleep(500_000)
+    }
+    return collectStatus()
+}
+
+// MARK: - CLI Argument Parsing
+
+func printUsage() {
+    let usage = """
+    lg40-hub - LG UltraFine 40U990A-W internal USB hub diagnostics & software reset CLI
+
+    USAGE:
+      lg40-hub status [--json]
+      lg40-hub probe
+      lg40-hub reset [--mode power|warmreset|reset|reenum|all] [--delay <sec>] [--wait <sec>] [--dry-run] [--force]
+
+    COMMANDS:
+      status    Show 40U990A-W parent hubs, internal GenesysLogic hubs, downstream devices, and mounted SSDs.
+                Exit code: 0 = healthy, 2 = internal hub missing (degraded), 1 = monitor not detected.
+      probe     Dump raw USB Hub Descriptors and per-port status flags for 40U990A-W parent hubs.
+      reset     Safely unmount external disks on 40U990A-W, power-cycle/reset internal hub Port 4, and wait for recovery.
+
+    OPTIONS (for reset):
+      --mode <mode>   all (default: power cycle, then warmreset if needed), power, warmreset, reset, reenum
+      --delay <sec>   Seconds to keep Port 4 powered off (default: 3.0)
+      --wait <sec>    Max seconds to wait for recovery & automount (default: 20)
+      --dry-run       Show what would happen without unmounting or touching USB ports
+      --force         Continue even if Time Machine is running or unmount fails
+    """
+    print(usage)
+}
+
+let args = Array(CommandLine.arguments.dropFirst())
+guard let cmd = args.first else {
+    printUsage()
+    exit(0)
+}
+
+switch cmd {
+case "-h", "--help", "help":
+    printUsage()
+    exit(0)
+
+case "status":
+    let json = args.contains("--json")
+    let st = collectStatus()
+    printStatus(st, json: json)
+    if !st.monitorDetected { exit(1) }
+    exit(st.healthy ? 0 : 2)
+
+case "probe":
+    printProbe()
+    exit(0)
+
+case "reset":
+    var mode: ResetMode = .all
+    var delaySec: Double = 3.0
+    var waitSec: Double = 20.0
+    var force = false
+    var dryRun = false
+
+    var i = 1
+    while i < args.count {
+        switch args[i] {
+        case "--mode":
+            i += 1
+            guard i < args.count, let m = ResetMode(rawValue: args[i]) else {
+                fputs("[ERROR] Invalid --mode value.\n", stderr)
+                exit(1)
+            }
+            mode = m
+        case "--delay":
+            i += 1
+            guard i < args.count, let d = Double(args[i]) else {
+                fputs("[ERROR] Invalid --delay value.\n", stderr)
+                exit(1)
+            }
+            delaySec = d
+        case "--wait":
+            i += 1
+            guard i < args.count, let w = Double(args[i]) else {
+                fputs("[ERROR] Invalid --wait value.\n", stderr)
+                exit(1)
+            }
+            waitSec = w
+        case "--force":
+            force = true
+        case "--dry-run":
+            dryRun = true
+        default:
+            fputs("[ERROR] Unknown option: \(args[i])\n", stderr)
+            exit(1)
+        }
+        i += 1
+    }
+
+    let code = performReset(mode: mode, delaySec: delaySec, force: force, dryRun: dryRun, waitSec: waitSec)
+    exit(code)
+
+default:
+    fputs("[ERROR] Unknown command: \(cmd)\n\n", stderr)
+    printUsage()
+    exit(1)
+}
