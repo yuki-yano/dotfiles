@@ -253,10 +253,9 @@ This repository uses Bun package scripts as the single automation entrypoint (`b
 - `.config/cage/presets.yml` captures Warashi cage (multi-agent) layout presets that pair with tmux automation.
 - `.config/claude/settings.json` hooks (`vde-monitor-hook` on tool and lifecycle events, `vt hook claude`, and
   `vde-notifier` for notifications) plus `compact-guard.sh` provide monitoring and checkpointing around Claude sessions.
-- `mise` pins Bun, Node.js, Go, and the AI CLIs (`@openai/codex`, `@google/gemini-cli`, `@qwen-code/qwen-code`,
-  `@github/copilot`, `editprompt`, `sdd-mcp`, `@aikidosec/safe-chain`, `vde-monitor`, `agent-browser`, `agent-desktop`)
-  together with the Rust helpers (`vde-tmux`, `vde-tmux-manager`, `vde-layout`, `tmux-fuzzy-motion`) so they resolve
-  anywhere.
+- `mise` manages Bun, Node.js, Go, and command-line tools such as `@openai/codex`, `editprompt`,
+  `@aikidosec/safe-chain`, `vde-monitor`, `agent-browser`, and `agent-desktop`. It also manages `vde-tmux`,
+  `vde-layout`, and `tmux-fuzzy-motion`.
 - The package manifests install desktop-side agent tooling such as Claude Code, Warashi `cage`, `shitsurae`, and
   `vde-notifier-app`, alongside the CLI helpers used by the shell and tmux workflow.
 
