@@ -101,17 +101,17 @@
     },
     "orca-cli": {
       "source": "stablyai/orca",
-      "ref": "b0c0377664adbbd67e893a8534c793daf9ee7727",
+      "ref": "0d5826289f07aabb866cca45184c65bc7121d58f",
       "sourceType": "github",
       "skillPath": "skills/orca-cli/SKILL.md",
-      "computedHash": "3bff90cd25067ddc874ff68130f2efb762de9b2ab106f3907c846c3212d08b42"
+      "computedHash": "7d309629c4fa9b197342f242eb590b80ab6ac9e3f1fd41baf922eab2881664f3"
     },
     "orchestration": {
       "source": "stablyai/orca",
-      "ref": "b0c0377664adbbd67e893a8534c793daf9ee7727",
+      "ref": "0d5826289f07aabb866cca45184c65bc7121d58f",
       "sourceType": "github",
       "skillPath": "skills/orchestration/SKILL.md",
-      "computedHash": "2418592dc834fa9e22b2a18c91025d174514fc5e0f454a69cf1c0f2821516f68"
+      "computedHash": "335a41b8a238ba587e3129d7755bc9c324b4e9240bfebbac2beaa7823c2a72a7"
     },
     "portless": {
       "source": "vercel-labs/portless",
