@@ -58,3 +58,5 @@ cspell.json
 
 # AI
 /z-ai
+
+**/.claude/settings.local.json
