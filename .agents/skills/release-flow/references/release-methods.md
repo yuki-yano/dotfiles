@@ -4,7 +4,7 @@
 各手順は既存の専用scriptやCIフローを優先し、依頼されていない操作を追加しない。
 preflightは本体の条件に従って成功済み結果を再利用できる。
 
-## Web deploy 型（wrangler 等）
+## Web deploy 型（wrangler / cf 等）
 
 1. **現状確認**: branch、remote、依頼対象の差分、package.jsonのdeploy script、プロジェクト固有手順を確認する
 2. **preflight**: lockfileからpackage managerを特定し、そのprojectのbuild scriptを実行する
@@ -14,7 +14,7 @@ preflightは本体の条件に従って成功済み結果を再利用できる�
 4. **commit**: 依頼された範囲の差分をコミットする（メッセージは過去ログの形式に合わせる）
 5. **push**: `git push origin HEAD`
 6. **deploy**: package.json の `deploy` script を使う（例: `pnpm run deploy`）。
-   独自の deploy script がある場合に生の `wrangler deploy` を直接叩かない
+   独自の deploy script がある場合に生の `wrangler deploy` や `cf deploy` を直接叩かない
    （script 側の build 前処理や環境指定が抜けるため）
 7. **検証**: deploy コマンドの出力から反映先（URL / version ID）を確認して報告する。
    エラー・警告は結果への影響を確認し、公開状態と残る問題を区別して報告する

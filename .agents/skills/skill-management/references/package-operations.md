@@ -16,6 +16,7 @@ Multiple skills from one repo:
 
 ```bash
 npx --yes skills add cloudflare/skills \
+  --skill cf-cli \
   --skill workers-best-practices \
   --skill wrangler \
   -a codex -y
@@ -147,6 +148,7 @@ Cloudflare skills:
 
 ```bash
 npx --yes skills add cloudflare/skills \
+  --skill cf-cli \
   --skill workers-best-practices \
   --skill wrangler \
   -a codex -y
