@@ -35,7 +35,6 @@ install --cask zed
 install --cask zoom
 
 install --cask 1password/tap/1password-cli
-install --cask Warashi/tap/cage
 install --cask arto-app/tap/arto
 install --cask didriksg/tap/crisp
 # install --cask fif7y/tap/dimble

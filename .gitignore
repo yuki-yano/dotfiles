@@ -11,7 +11,6 @@ tmp/
 !/.config/alacritty/
 !/.config/atuin
 !/.config/bat/
-!/.config/cage
 !/.config/claude/
 !/.config/codex-template/
 !/.config/direnv/

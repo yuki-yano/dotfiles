@@ -34,7 +34,7 @@ desktop automation, and AI-first tooling for day-to-day development.
   status line with session and agent state, and helper binaries under `bin/`.
 - 🪟 **Desktop automation** – Shitsurae-managed window layouts/shortcuts, Karabiner IME helpers, and Finicky browser
   routing keep the keyboard and window workflow cohesive.
-- 🤖 **AI-native tooling** – `.config/claude/settings.json` hooks, Warashi cage presets, and `vde-*` workflows keep
+- 🤖 **AI-native tooling** – `.config/claude/settings.json` hooks and `vde-*` workflows keep
   Claude/Codex operations integrated with tmux and shell tooling.
 - 📦 **Unified manifests** – `Brewfile`, `Caskfile`, `Masfile`, and `mise` runtime definitions document every CLI, GUI,
   and runtime dependency.
@@ -131,7 +131,7 @@ This repository uses Bun package scripts as the single automation entrypoint (`b
 - `.config/direnv/direnvrc` – direnv hook that loads nix-direnv; per-project secrets stay in each repo's `.envrc`.
 - `.bashrc`, `.zshenv`, `.zprofile`, `.zshrc`, `.zsh/` – shell bootstrap; zsh is the primary shell, bash is still
   configured for sandboxed Homebrew calls.
-- `.config/` – app-level configs for Alacritty, WezTerm (`quick-ime` 用), Atuin, Bat themes, cage presets, Claude tasks,
+- `.config/` – app-level configs for Alacritty, WezTerm (`quick-ime` 用), Atuin, Bat themes, Claude tasks,
   efm-langserver, Karabiner, mise, Neovim, ripgrep, shitsurae, tabtab, VDE layouts, vivid color themes, and zeno
   snippets.
 - `.config/nvim/` – Neovim/Lua configuration (lazy.nvim, rc modules, LuaSnip + tsnip, sessions, docs).
@@ -141,8 +141,7 @@ This repository uses Bun package scripts as the single automation entrypoint (`b
   Bun (`bun run karabiner:build` / `karabiner:watch`).
 - `.ctags.d/config.ctags`, `.tigrc`, `.config/ripgrep/rc`, `.config/vivid/themes/catppuccin.yml` – CLI defaults for
   tags, tig, search, and colors.
-- `.config/claude/{CLAUDE.md,settings.json}` and `.config/cage/presets.yml` – Claude Code settings and Warashi cage
-  layouts that integrate AI tooling with tmux.
+- `.config/claude/{CLAUDE.md,settings.json}` – Claude Code settings and tmux integration.
 - `z-ai/` – repository-scoped AI working directory. Agent outputs are centralized here (for example: `z-ai/plans/`,
   `z-ai/tmp/`, and `z-ai/references/`), and the Neovim AI picker (`<Plug>(ff)i`) is scoped to `z-ai/`.
 - `bin/` – helper scripts (tmux pane/window helpers, git utilities like `git-quick-save` and `git-fixup`, the ghq
@@ -250,13 +249,12 @@ This repository uses Bun package scripts as the single automation entrypoint (`b
   context-mode plugin entries, and the context-mode SessionStart cache-heal hook were removed after a log-based
   cost/benefit review. The installed plugin/marketplace state is kept disabled (`context-mode@context-mode: false`)
   so the setup can be re-enabled if the experiment is reverted.
-- `.config/cage/presets.yml` captures Warashi cage (multi-agent) layout presets that pair with tmux automation.
 - `.config/claude/settings.json` hooks (`vde-monitor-hook` on tool and lifecycle events, `vt hook claude`, and
   `vde-notifier` for notifications) plus `compact-guard.sh` provide monitoring and checkpointing around Claude sessions.
 - `mise` manages Bun, Node.js, Go, and command-line tools such as `@openai/codex`, `editprompt`,
   `@aikidosec/safe-chain`, `vde-monitor`, `agent-browser`, and `agent-desktop`. It also manages `vde-tmux`,
   `vde-layout`, and `tmux-fuzzy-motion`.
-- The package manifests install desktop-side agent tooling such as Claude Code, Warashi `cage`, `shitsurae`, and
+- The package manifests install desktop-side agent tooling such as Claude Code, `shitsurae`, and
   `vde-notifier-app`, alongside the CLI helpers used by the shell and tmux workflow.
 
 ## Package Definitions
@@ -267,7 +265,7 @@ This repository uses Bun package scripts as the single automation entrypoint (`b
   explicit Bun tasks.
 - **`Caskfile`** – GUI and desktop casks including 1Password, 1Password CLI, Claude Code, Cursor, Zed, Raycast, Stats,
   Capso, Draw.io, Finicky, Firefox, Google Chrome, Brave, Obsidian, Notion, TablePlus, Visual Studio Code, VLC, Zoom,
-  and local workflow apps such as Warashi `cage`, `arto`, `shitsurae`, and `vde-notifier-app`.
+  and local workflow apps such as `arto`, `shitsurae`, and `vde-notifier-app`.
 - **`Masfile`** – Mac App Store IDs for CotEditor, Spark, Transmit 5, Evernote, DaisyDisk, Yoink, LINE, Unclutter,
   Slack, Paste, and Fantastical 2, plus a commented history of previous installs.
 - **`package.json` / `bun.lock`** – define Bun task aliases and pin the script dependencies.
